@@ -11,11 +11,11 @@ A real-time shared calendar and chore tracker for households. Built with React +
 - **Events & tasks** — create timed events or all-day tasks, assigned to any group member
 - **Chore tracker** — per-member checklist tab with add, complete, and delete support
 - **Real-time sync** — all changes broadcast instantly to every connected device via Socket.IO
-- **Weather widget** — shows current local temperature in the calendar toolbar (US locations only — backed by the National Weather Service API)
+- **Weather widget** — shows current local temperature in the calendar toolbar (US locations only — backed by the National Weather Service API). It uses the device's location, or a ZIP code set in Settings
 - **Group settings** — regenerate the group's join code or delete the group entirely, both gated behind a confirmation step
 - **Mobile friendly** — responsive layout with a slide-in hamburger menu on small screens
 - **Marketing site + self-host guide** — a landing page (`/`) and an in-app guide (`/self-host`) for running your own instance
-- **Built for a Raspberry Pi + touchscreen** — the Electron app can launch in fullscreen kiosk mode for a wall-mounted display, though any machine that runs Node and Python works
+- **Built for a Raspberry Pi + touchscreen** — the Electron app starts in fullscreen kiosk mode on Linux and has its own on-screen keyboard. Mac and Windows get a normal window. Start it with `--kiosk` or `--windowed` to choose
 - **Offline-capable desktop app** — packaged as an Electron app for Windows/Mac/Linux
 
 ---

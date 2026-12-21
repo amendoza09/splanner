@@ -38,14 +38,21 @@ function scheduleNightlyReload(win) {
   win.on("closed", () => clearInterval(timer));
 }
 
+// A Raspberry Pi is usually a wall display, so Linux starts in kiosk mode and
+// other systems get a normal window. --kiosk and --windowed override that.
+function isKiosk() {
+  if (app.commandLine.hasSwitch("windowed")) return false;
+  return app.commandLine.hasSwitch("kiosk") || process.platform === "linux";
+}
+
 function createWindow() {
+  const kiosk = isKiosk();
   const win = new BrowserWindow({
     title: "Splanner",
-    fullscreen: true,
-    kiosk: true,
-    frame: false,
+    width: 1280,
+    height: 800,
     autoHideMenuBar: true,
-    alwaysOnTop: true,
+    ...(kiosk && { fullscreen: true, kiosk: true, frame: false, alwaysOnTop: true }),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
