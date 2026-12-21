@@ -11,11 +11,11 @@ A real-time shared calendar and chore tracker for households. Built with React +
 - **Events & tasks** — create timed events or all-day tasks, assigned to any group member
 - **Chore tracker** — per-member checklist tab with add, complete, and delete support
 - **Real-time sync** — all changes broadcast instantly to every connected device via Socket.IO
-- **Weather widget** — shows current local temperature in the calendar toolbar (US locations only — backed by the National Weather Service API)
+- **Weather widget** — shows current local temperature in the calendar toolbar (US locations only — backed by the National Weather Service API). It uses the device's location, or a ZIP code set in Settings
 - **Group settings** — regenerate the group's join code or delete the group entirely, both gated behind a confirmation step
 - **Mobile friendly** — responsive layout with a slide-in hamburger menu on small screens
 - **Marketing site + self-host guide** — a landing page (`/`) and an in-app guide (`/self-host`) for running your own instance
-- **Built for a Raspberry Pi + touchscreen** — the Electron app can launch in fullscreen kiosk mode for a wall-mounted display, though any machine that runs Node and Python works
+- **Built for a Raspberry Pi + touchscreen** — the Electron app starts in fullscreen kiosk mode on Linux and has its own on-screen keyboard. Mac and Windows get a normal window. Start it with `--kiosk` or `--windowed` to choose
 - **Offline-capable desktop app** — packaged as an Electron app for Windows/Mac/Linux
 
 ---
@@ -74,7 +74,13 @@ npm run electron-prod
 > NODE_OPTIONS=--max-old-space-size=4096 npm run electron-prod
 > ```
 
-> `REACT_APP_API_URL` is baked into the app at build time, not read at runtime — set it before running `electron-prod` and rebuild if it changes.
+> `REACT_APP_API_URL` is baked into the app at build time as the default server. The website always uses it, so rebuild if it changes. The desktop app can switch servers without a rebuild: choose **Use my own server** on the join screen.
+
+#### Releases
+
+Merging to `main` with a higher `version` in `frontend/splanner/package.json` publishes the Raspberry Pi app (64-bit AppImage) to GitHub Releases. It needs a `REACT_APP_API_URL` repository variable set to the backend's address. Merges that keep the same version don't publish anything.
+
+The published app checks for a new version every hour, and installs it during the 3 AM hour or when someone taps **Update now** in Settings. Apps you build yourself don't update themselves.
 
 ---
 
@@ -281,7 +287,6 @@ The backend broadcasts Socket.IO events to every client in a group's room (joine
 
 ### Desktop app
 
-- **No ads** — the desktop app no longer loads the ad script or shows ad rails
 - **Automatic recovery** — the app reloads itself if the page crashes
 - **Nightly reload** — the app reloads once during the 3 AM hour, device time, to stay healthy when left running
 

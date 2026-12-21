@@ -4,12 +4,14 @@ import GroupCodeScreen from './components/GroupCode';
 import Calendar from './components/Calendar';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
+import ServerPicker from './components/ServerPicker';
 import { io } from "socket.io-client";
 
 import { getGroupByCode, createGroup, regenerateGroupCode } from './api';
+import { canChangeServer } from './platform';
+import { getServerUrl } from './server';
 
-const SOCKET_URL = process.env.REACT_APP_API_URL;
-const socket = io(SOCKET_URL, {
+const socket = io(getServerUrl(), {
   reconnection: true,
   reconnectionAttempts: Infinity,
   reconnectionDelay: 1000,
@@ -25,6 +27,7 @@ function App() {
   const [loadingCreate, setLoadingCreate] = useState(false);
   const [status, setStatus] = useState(null);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [serverDown, setServerDown] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   // True while this tab's own regenerate-code request is in flight, so the
   // broadcast it triggers doesn't log this tab itself out (see the
@@ -133,6 +136,7 @@ function App() {
         const res = await getGroupByCode(savedCode);
         if (cancelled) return;
         if (res.retryable) {
+          setServerDown(true);
           retryTimer = setTimeout(restore, 5000);
           return;
         }
@@ -219,11 +223,18 @@ function App() {
 
   if (checkingSession) {
     return (
-      <div className="h-screen flex items-center justify-center">
+      <div className="h-screen flex flex-col items-center justify-center px-6">
         <div
           className="w-10 h-10 rounded-full animate-spin"
           style={{ border: "4px solid #e0e0e0", borderTopColor: "var(--red)" }}
         />
+        {/* Without this, a kiosk whose server moved would wait here forever. */}
+        {serverDown && canChangeServer && (
+          <>
+            <p className="mt-6 text-sm text-gray-500">Can't reach the server. Still trying…</p>
+            <ServerPicker />
+          </>
+        )}
       </div>
     );
   }
@@ -232,7 +243,7 @@ function App() {
     return (
       <div className="h-screen flex flex-col">
         <Header />
-        <div className="flex-1 min-h-0">
+        <div className="flex-1 min-h-0 overflow-y-auto">
           <GroupCodeScreen
             onSubmit={handleJoinGroup}
             onCreateGroup={handleCreateGroup}

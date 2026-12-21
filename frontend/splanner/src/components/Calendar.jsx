@@ -4,7 +4,7 @@ import { MdCalendarViewWeek } from "react-icons/md";
 import { IoAddCircle } from "react-icons/io5";
 import { RiMenu3Line } from "react-icons/ri";
 
-import { getWeather, getChores } from "../api";
+import { getWeather, getChores, WEATHER_LOCATION_EVENT } from "../api";
 
 import WeeklyView from "./Weekly";
 import MonthlyView from "./Monthly";
@@ -28,11 +28,14 @@ const Calendar = ({ members, groupCode, onNewEvent, onDeleteEvent, onUpdate, onO
   const [weatherIcon, setWeatherIcon] = useState("");
   const [chores, setChores] = useState([]);
   const latestChoresFetch = useRef(0);
+  const latestWeatherFetch = useRef(0);
   const pendingChores = chores.filter((c) => !c.completed).length;
 
   const getTemp = async () => {
+    const fetchId = ++latestWeatherFetch.current;
     try {
       const data = await getWeather();
+      if (fetchId !== latestWeatherFetch.current) return;
       const currentHour = data.properties.periods[0];
       if (currentHour.probabilityOfPrecipitation?.value >= 60) setWeatherIcon(rainIcon);
       else if (currentHour.relativeHumidity?.value >= 60) setWeatherIcon(cloudyIcon);
@@ -45,7 +48,15 @@ const Calendar = ({ members, groupCode, onNewEvent, onDeleteEvent, onUpdate, onO
   useEffect(() => {
     getTemp();
     const interval = setInterval(getTemp, 60 * 60 * 1000);
-    return () => clearInterval(interval);
+    const onLocationChange = () => {
+      setTemp("");
+      getTemp();
+    };
+    window.addEventListener(WEATHER_LOCATION_EVENT, onLocationChange);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener(WEATHER_LOCATION_EVENT, onLocationChange);
+    };
   }, []);
 
   // Only the newest request may update the list. A failed fetch returns null,

@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import logo from '../assets/splanner-logo.png';
+import ServerPicker from './ServerPicker';
+import { canChangeServer } from '../platform';
 
 const GroupCodeScreen = ({ onSubmit, onCreateGroup, loadingJoin, loadingCreate, statusCode }) => {
   const [code, setCode] = useState("");
@@ -7,7 +9,7 @@ const GroupCodeScreen = ({ onSubmit, onCreateGroup, loadingJoin, loadingCreate, 
 
   return (
     <div style={{
-      height: '100%',
+      minHeight: '100%',
       width: '100%',
       display: 'flex',
       flexDirection: 'column',
@@ -178,6 +180,8 @@ const GroupCodeScreen = ({ onSubmit, onCreateGroup, loadingJoin, loadingCreate, 
         >
           {loadingCreate ? "Creating…" : "Create New Group"}
         </button>
+
+        {canChangeServer && <ServerPicker />}
 
       </div>
     </div>

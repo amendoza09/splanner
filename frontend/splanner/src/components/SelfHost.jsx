@@ -94,10 +94,10 @@ npm run electron-dev`}</Code>
           <p className="font-semibold">A couple of gotchas</p>
           <p>
             <code className="bg-amber-100 rounded px-1.5 py-0.5">REACT_APP_API_URL</code> is baked into
-            the app at build time, not read at runtime — set it correctly in{" "}
-            <code className="bg-amber-100 rounded px-1.5 py-0.5">.env</code> before running
-            <code className="bg-amber-100 rounded px-1.5 py-0.5 ml-1">electron-prod</code>, and rebuild
-            if it changes.
+            the app at build time as the default server. The website always uses it, so set it in{" "}
+            <code className="bg-amber-100 rounded px-1.5 py-0.5">.env</code> before
+            building. In the desktop app you can switch servers without rebuilding: choose "Use my own
+            server" on the join screen.
           </p>
           <p>
             Never commit your <code className="bg-amber-100 rounded px-1.5 py-0.5">.env</code> files —
