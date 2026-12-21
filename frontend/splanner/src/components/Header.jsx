@@ -1,12 +1,9 @@
 import { Link } from "react-router-dom";
+import { showWebsite } from "../platform";
 import logo from "../assets/splanner-logo.png";
 
-// The downloaded desktop app should feel like a dedicated kiosk app, not a
-// website with marketing nav — only show this header in a real browser.
-const isElectron = typeof navigator !== "undefined" && /Electron/i.test(navigator.userAgent);
-
 const Header = () => {
-  if (isElectron) return null;
+  if (!showWebsite) return null;
 
   return (
     <header className="border-b border-gray-100">
