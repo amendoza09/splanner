@@ -137,6 +137,10 @@ const UserManual = () => {
             group's code, in case you need to invite someone else, and a "Log out" option that
             clears the saved group from this device.
           </p>
+          <p>
+            The desktop app also has a brightness slider and a sleep timer there. They apply only
+            to that device. When the screen is asleep, tap it once to wake it.
+          </p>
         </Section>
       </div>
     </div>

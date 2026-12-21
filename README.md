@@ -16,6 +16,7 @@ A real-time shared calendar and chore tracker for households. Built with React +
 - **Mobile friendly** — responsive layout with a slide-in hamburger menu on small screens
 - **Marketing site + self-host guide** — a landing page (`/`) and an in-app guide (`/self-host`) for running your own instance
 - **Built for a Raspberry Pi + touchscreen** — the Electron app can launch in fullscreen kiosk mode for a wall-mounted display, though any machine that runs Node and Python works
+- **Screen sleep & brightness** — the desktop app can turn the screen off after a set time, wake on tap, and adjust brightness
 - **Offline-capable desktop app** — packaged as an Electron app for Windows/Mac/Linux
 
 ---
@@ -248,6 +249,15 @@ The backend broadcasts Socket.IO events to every client in a group's room (joine
 | `refresh` | `{ reason }` | A member, event, or chore was added/updated/deleted — the reason is one of `member-added`, `member-updated`, `member-deleted`, `event-added`, `event-updated`, `event-deleted`, `chore-added`, `chore-toggled`, `chore-deleted` |
 | `group_code_changed` | `{}` | The group's code was regenerated. The new code is only returned in the HTTP response to whoever requested it — every other connected client should treat this as a forced logout and prompt for the new code |
 | `group_deleted` | `{}` | The group was deleted — connected clients should clear local state and return to the join/create screen |
+
+---
+
+## 1.4.0 Update
+
+- **Sleep timer** — the desktop app can turn the screen off after 1, 5, 15 or 30 minutes without activity. Tap to wake; that first tap doesn't press anything underneath. Off by default
+- **Brightness** — a slider in Settings, from 10% to 100%. Both settings are saved per device
+- **Raspberry Pi touchscreens** — on the official ribbon-cable display, both control the real backlight. The user running the app must be able to write to `/sys/class/backlight/*/brightness` (on Raspberry Pi OS, members of the `video` group can). Other displays are dimmed and blacked out in the app, with their backlight left on
+- **Screen blanking** — turn off the system's own blanking so the two timers don't conflict: `sudo raspi-config` → Display Options → Screen Blanking
 
 ---
 

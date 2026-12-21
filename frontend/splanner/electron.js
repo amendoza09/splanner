@@ -1,5 +1,6 @@
-const { app, BrowserWindow, session } = require("electron");
+const { app, BrowserWindow, ipcMain, session } = require("electron");
 const path = require("path");
+const { createDisplay } = require("./display");
 
 const NIGHTLY_RELOAD_HOUR = 3;
 const CRASH_RELOAD_DELAY_MS = 2000;
@@ -18,6 +19,31 @@ function blockAds() {
     { urls: ["*://pagead2.googlesyndication.com/*"] },
     (_details, callback) => callback({ cancel: true })
   );
+}
+
+function setupDisplay() {
+  const display = createDisplay({
+    stateFile: path.join(app.getPath("userData"), "display.json"),
+    onChange: (state) => {
+      // A crashed page can't receive this; it reads the state when it reloads.
+      BrowserWindow.getAllWindows()
+        .filter((win) => !win.webContents.isCrashed())
+        .forEach((win) => win.webContents.send("display:changed", state));
+    },
+  });
+  ipcMain.on("display:get", (event) => { event.returnValue = display.getState(); });
+  ipcMain.on("display:set-brightness", (_event, percent) => display.setBrightness(percent));
+  ipcMain.on("display:set-sleep-minutes", (_event, minutes) => display.setSleepMinutes(minutes));
+  ipcMain.on("display:set-asleep", (_event, asleep) => display.setAsleep(asleep));
+  app.on("will-quit", () => display.shutdown());
+  return display;
+}
+
+// Only the page can see the tap that wakes the screen, so a page that is gone
+// must not leave it dark.
+function wakeIfPageFails(win, display) {
+  win.webContents.on("render-process-gone", () => display.setAsleep(false));
+  win.webContents.on("did-fail-load", () => display.setAsleep(false));
 }
 
 function reloadAfterCrash(win) {
@@ -46,7 +72,7 @@ function scheduleNightlyReload(win) {
   win.on("closed", () => clearInterval(timer));
 }
 
-function createWindow() {
+function createWindow(display) {
   const win = new BrowserWindow({
     title: "Splanner",
     fullscreen: true,
@@ -57,10 +83,12 @@ function createWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      preload: path.join(__dirname, "preload.js"),
       scrollBounce:true
     },
   });
 
+  wakeIfPageFails(win, display);
   reloadAfterCrash(win);
   scheduleNightlyReload(win);
 
@@ -82,6 +110,6 @@ function createWindow() {
 if (gotTheLock) {
   app.whenReady().then(() => {
     blockAds();
-    createWindow();
+    createWindow(setupDisplay());
   });
 }

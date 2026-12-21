@@ -7,6 +7,7 @@ import Landing from './components/Landing';
 import UserManual from './components/UserManual';
 import SelfHost from './components/SelfHost';
 import ErrorBoundary from './components/ErrorBoundary';
+import SleepScreen from './components/SleepScreen';
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(
@@ -21,5 +22,7 @@ root.render(
         </Routes>
       </HashRouter>
     </ErrorBoundary>
+    {/* Outside the boundary, so a render error can't leave a dark screen that won't wake. */}
+    <SleepScreen />
   </React.StrictMode>
 );
