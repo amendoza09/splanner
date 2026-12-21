@@ -151,6 +151,7 @@ const Calendar = ({ members, groupCode, onNewEvent, onDeleteEvent, onUpdate, onO
             onSelectedEvent={setSelectedEvent}
             onEventOpen={setEventOpen}
             onWeekChange={setSelectedDate}
+            paused={eventOpen || addEventOpen}
           />
         )}
         {view === "month" && (

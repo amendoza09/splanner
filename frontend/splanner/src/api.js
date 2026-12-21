@@ -56,13 +56,15 @@ export const deleteUser = async(groupCode, user_id) => {
   return res.data;
 }
 
-export const deleteEvent = async(groupCode, user_id, event_id) => {
-  const res = await API.delete(`/members/${user_id}/events/${event_id}`, { params: { group_code: groupCode } })
+// For a repeating event, `target` is { scope, occurrence }: which dates to change
+// and the date that was tapped.
+export const deleteEvent = async(groupCode, user_id, event_id, target) => {
+  const res = await API.delete(`/members/${user_id}/events/${event_id}`, { params: { group_code: groupCode, ...target } })
   return res.data;
 }
 
-export const updateEvent = async(groupCode, userID, eventID, updatedPayload) => {
-  const res = await API.patch(`/members/${userID}/events/${eventID}`, updatedPayload, { params: { group_code: groupCode } })
+export const updateEvent = async(groupCode, userID, eventID, updatedPayload, target) => {
+  const res = await API.patch(`/members/${userID}/events/${eventID}`, updatedPayload, { params: { group_code: groupCode, ...target } })
   return res.data;
 }
 

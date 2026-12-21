@@ -66,7 +66,8 @@ const UserManual = () => {
           <p>The toolbar at the top switches between three views:</p>
           <List
             items={[
-              "Week — an hour-by-hour grid for the current week, with a red line marking the current time.",
+              "Week — an hour-by-hour grid for the current week, with a red line marking the current time. It returns to the current time after 10 minutes without activity.",
+              "Today — jumps back to the current week or month.",
               "Month — a full month at a glance, with a colored bar per event (color matches the member) and a legend at the bottom.",
               "Chores — the per-member checklist (see below).",
             ]}
@@ -88,6 +89,7 @@ const UserManual = () => {
               "Pick which member it's for, give it a title, and choose a time.",
               `Toggle "Task (all-day)" for something without a specific time — it'll span the whole day instead.`,
               "Setting a start time automatically sets the end time to one hour later; adjust it if needed.",
+              `Use "Repeat" for something that happens regularly. Choose "Custom" for schedules like every 2 weeks on Tuesday and Thursday.`,
               "Notes are optional.",
             ]}
           />
@@ -99,6 +101,7 @@ const UserManual = () => {
             items={[
               "Edit — change the title, time, notes, or even reassign it to a different member.",
               "Delete — remove it for everyone in the group.",
+              "For a repeating event, you'll choose whether the change applies to this event, this and following events, or all events.",
             ]}
           />
         </Section>

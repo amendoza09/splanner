@@ -1,6 +1,7 @@
-import { useState, useEffect, useRef } from 'react'
-import { format, startOfWeek, endOfWeek, eachDayOfInterval, addWeeks, subWeeks, isSameWeek } from 'date-fns';
-import { layoutEvents } from '../utils/calendar';
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { format, startOfWeek, endOfWeek, eachDayOfInterval, addWeeks, subWeeks } from 'date-fns';
+import { layoutEvents, getCenteredScrollTop } from '../utils/calendar';
+import { expandEvents } from '../utils/recurrence';
 
 const HOUR_HEIGHT = 65;
 const TOTAL_HOURS = 24;
@@ -8,19 +9,29 @@ const TOTAL_HOURS = 24;
 const GRID_TEMPLATE = '36px repeat(7, 1fr)';
 const MOBILE_MAX_VISIBLE_TASKS = 1;
 const MAX_VISIBLE_TASKS = 2;
+// How long the screen must go untouched before the view returns to the current time.
+const IDLE_MS = 10 * 60 * 1000;
 
-const WeeklyView = ({ members, selectedDate, onEventOpen, onSelectedEvent, onWeekChange }) => {
+const WeeklyView = ({ members, selectedDate, onEventOpen, onSelectedEvent, onWeekChange, paused }) => {
   const [now, setNow] = useState(new Date());
   const [allDayExpanded, setAllDayExpanded] = useState(false);
+  const [centerRequest, setCenterRequest] = useState({ smooth: false });
   const scrollRef = useRef(null);
+  // Opening the view counts as activity, so a week picked from the month view stays put.
+  const lastActivity = useRef(Date.now());
 
   const DAY_LETTERS = ["S", "M", "T", "W", "T", "F", "S"];
   const currentDate = format(new Date(), 'yyyy-MM-dd');
   const minutesSinceMidnight = now.getHours() * 60 + now.getMinutes();
   const nowTop = (minutesSinceMidnight / 60) * HOUR_HEIGHT;
 
+  const weekDays = eachDayOfInterval({
+    start: startOfWeek(selectedDate, { weekStartsOn: 0 }),
+    end: endOfWeek(selectedDate, { weekStartsOn: 0 }),
+  });
+
   const allEvents = members.flatMap(member =>
-    member.events.map(event => {
+    expandEvents(member.events, weekDays).map(event => {
       const start = new Date(event.start_time);
       const end = new Date(event.end_time);
       return {
@@ -35,6 +46,8 @@ const WeeklyView = ({ members, selectedDate, onEventOpen, onSelectedEvent, onWee
                 notes: event.notes,
                 is_task: event.is_task,
                 user_id: member.user_id,
+                repeat: event.repeat,
+                occurrence: event.occurrence,
             };
         })
   );
@@ -52,12 +65,6 @@ const WeeklyView = ({ members, selectedDate, onEventOpen, onSelectedEvent, onWee
             acc[key].push(event);
             return acc;
   }, {});
-
-  const generateWeekDays = (date) => {
-      const start = startOfWeek(date, { weekStartsOn: 0 });
-      const end = endOfWeek(date, { weekStartsOn: 0 });
-      return eachDayOfInterval({ start, end });
-  };
 
   const goToPreviousWeek = () => onWeekChange(subWeeks(selectedDate, 1));
   const goToNextWeek = () => onWeekChange(addWeeks(selectedDate, 1));
@@ -90,28 +97,41 @@ const WeeklyView = ({ members, selectedDate, onEventOpen, onSelectedEvent, onWee
         return m === 0 ? `${h}${p}` : `${h}:${m.toString().padStart(2,'0')}${p}`;
   };
 
-    // Scroll to current time on mount
+  // Runs on open and on every request, after any week change has rendered, so
+  // the measured height already includes that week's all-day row.
   useEffect(() => {
-    const scrollToNow = () => {
-            if (scrollRef.current) {
-                const containerHeight = scrollRef.current.clientHeight;
-                const scrollTo = nowTop - containerHeight / 2;
-                scrollRef.current.scrollTop = Math.max(0, scrollTo);
-            }
-    };
-    const t = setTimeout(scrollToNow, 100);
-    return () => clearTimeout(t);
-    // Intentionally mount-only: this should scroll to "now" once on open,
-    // not every time `now` (and therefore nowTop) ticks over each minute.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const el = scrollRef.current;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollTo({
+      top: getCenteredScrollTop(new Date(), HOUR_HEIGHT, el.clientHeight),
+      behavior: centerRequest.smooth && !reduceMotion ? 'smooth' : 'auto',
+    });
+  }, [centerRequest]);
+
+  const goToNow = useCallback((smooth) => {
+    onWeekChange(new Date());
+    setCenterRequest({ smooth });
+  }, [onWeekChange]);
+
+  // Listens on the window so that using the sidebar or a form counts too.
+  useEffect(() => {
+    const markActive = () => { lastActivity.current = Date.now(); };
+    const events = ['pointerdown', 'wheel', 'keydown'];
+    events.forEach(e => window.addEventListener(e, markActive, { capture: true, passive: true }));
+    return () => events.forEach(e => window.removeEventListener(e, markActive, { capture: true }));
   }, []);
+
+  // `now` ticks every minute, so an idle calendar keeps following the time.
+  useEffect(() => {
+    if (paused || Date.now() - lastActivity.current < IDLE_MS) return;
+    goToNow(false);
+  }, [now, paused, goToNow]);
 
   useEffect(() => {
         const interval = setInterval(() => setNow(new Date()), 60000);
         return () => clearInterval(interval);
   }, []);
 
-  const weekDays = generateWeekDays(selectedDate);
   const hasAnyTasks = weekDays.some(d => (tasksByDate[format(d, 'yyyy-MM-dd')] || []).length > 0);
   const hasMobileOverflow = weekDays.some(d => (tasksByDate[format(d, 'yyyy-MM-dd')] || []).length > MOBILE_MAX_VISIBLE_TASKS);
   const hasDesktopOverflow = weekDays.some(d => (tasksByDate[format(d, 'yyyy-MM-dd')] || []).length > MAX_VISIBLE_TASKS);
@@ -143,15 +163,13 @@ const WeeklyView = ({ members, selectedDate, onEventOpen, onSelectedEvent, onWee
                     >
                         ›
                     </button>
-                    {!isSameWeek(selectedDate, new Date(), { weekStartsOn: 0 }) && (
-                        <button
-                            onClick={() => onWeekChange(new Date())}
-                            className="absolute right-2 top-0.5 text-[11px] font-medium text-gray-600 px-2 py-0.5 rounded-full border border-gray-300 hover:bg-gray-100 active:bg-gray-200 transition-colors"
-                            style={{ minHeight: 'unset', minWidth: 'unset' }}
-                        >
-                            Today
-                        </button>
-                    )}
+                    <button
+                        onClick={() => goToNow(true)}
+                        className="absolute right-2 top-0.5 text-[11px] font-medium text-gray-600 px-2 rounded-full border border-gray-300 hover:bg-gray-100 active:bg-gray-200 transition-colors"
+                        style={{ minHeight: 32, minWidth: 48 }}
+                    >
+                        Today
+                    </button>
                 </div>
 
                 {/* Row 1: day letter + date number */}

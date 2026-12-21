@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, time
+from datetime import date, datetime, time, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
@@ -8,6 +8,7 @@ from fastapi import HTTPException
 import app as app_module
 from app import MAX_EVENT_SPAN_DAYS, split_into_days
 from models import Chore, Event, User
+from recurrence import occurs_on
 
 EVENT = {
     "title": "Dentist",
@@ -370,6 +371,228 @@ def test_deleting_an_event_removes_only_that_event(client, broadcasts):
     assert res.status_code == 200
     assert [e["title"] for e in events_of(client, code)] == ["Gym"]
     assert broadcasts == [(code, "refresh", {"reason": "event-deleted"})]
+
+
+# ── Repeating events ─────────────────────────────────────────────────────────
+
+# 2026-03-15 is a Sunday. These series run on Tuesdays and Thursdays from March 17.
+TUE_THU = {
+    "start_time": "2026-03-17T09:00:00",
+    "end_time": "2026-03-17T10:00:00",
+    "repeat": {"freq": "weekly", "days": [4, 2]},
+}
+
+
+@pytest.fixture
+def series(client):
+    code = make_group(client)
+    user_id = make_member(client, code)
+    event_id = make_event(client, code, user_id, **TUE_THU)[0]["event_id"]
+    url = f"/members/{user_id}/events/{event_id}"
+
+    def change(method, scope=None, occurrence=None, body=None):
+        params = {"group_code": code, "scope": scope, "occurrence": occurrence}
+        params = {k: v for k, v in params.items() if v is not None}
+        return client.request(method, url, params=params, json=body)
+
+    change.code, change.user_id, change.event_id = code, user_id, event_id
+    return change
+
+
+def dates_of(client, code, start=date(2026, 3, 15), days=21):
+    """Every (date, title) shown in a range, worked out from the API response."""
+    shown = []
+    for e in events_of(client, code):
+        repeat = e["repeat"] or {}
+        row = Event(
+            start_time=datetime.fromisoformat(e["start_time"]),
+            repeat_freq=repeat.get("freq"),
+            repeat_interval=repeat.get("interval"),
+            repeat_days=repeat.get("days"),
+            repeat_until=date.fromisoformat(repeat["until"]) if repeat.get("until") else None,
+            repeat_skips=e["skips"],
+        )
+        for n in range(days):
+            day = start + timedelta(days=n)
+            if occurs_on(row, day) if repeat else row.start_time.date() == day:
+                shown.append((day.strftime("%m-%d"), e["title"]))
+    return sorted(shown)
+
+
+def rule(start, freq, interval=1, days=None, until=None):
+    return Event(
+        start_time=datetime.fromisoformat(start),
+        repeat_freq=freq,
+        repeat_interval=interval,
+        repeat_days=days,
+        repeat_until=date.fromisoformat(until) if until else None,
+    )
+
+
+@pytest.mark.parametrize(
+    "event, first, span, expected",
+    [
+        (rule("2026-03-06", "daily", 3), "2026-03-01", 14, ["03-06", "03-09", "03-12"]),
+        (rule("2026-03-06", "daily", until="2026-03-08"), "2026-03-01", 14, ["03-06", "03-07", "03-08"]),
+        # Friday start, every 2 weeks on Mon and Fri: that week's Monday has passed.
+        (rule("2026-03-06", "weekly", 2, [1, 5]), "2026-03-01", 28, ["03-06", "03-16", "03-20"]),
+        (rule("2026-01-31", "monthly"), "2026-01-01", 125, ["01-31", "03-31"]),
+        (rule("2026-01-15", "monthly", 2), "2026-01-01", 125, ["01-15", "03-15"]),
+        (rule("2024-02-29", "yearly"), "2025-01-01", 1460, ["02-29"]),
+        (rule("2025-12-25", "yearly", 2), "2025-01-01", 1090, ["12-25", "12-25"]),
+    ],
+)
+def test_repeat_rules(event, first, span, expected):
+    start = date.fromisoformat(first)
+    days = [start + timedelta(days=n) for n in range(span)]
+    assert [d.strftime("%m-%d") for d in days if occurs_on(event, d)] == expected
+
+
+def test_repeating_event_is_stored_once(client, series):
+    [event] = events_of(client, series.code)
+    assert event["repeat"] == {"freq": "weekly", "interval": 1, "days": [2, 4], "until": None}
+    assert event["skips"] == []
+
+
+def test_ordinary_event_has_no_repeat(client):
+    code = make_group(client)
+    make_event(client, code, make_member(client, code))
+    assert events_of(client, code)[0]["repeat"] is None
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"end_time": "2026-03-18T02:00:00"},
+        {"repeat": {"freq": "daily", "until": "2026-03-16"}},
+        {"repeat": {"freq": "weekly", "days": [6], "until": "2026-03-18"}},
+    ],
+)
+def test_impossible_repeats_are_rejected(client, overrides):
+    code = make_group(client)
+    user_id = make_member(client, code)
+    res = client.post(
+        f"/members/{user_id}/events", params={"group_code": code}, json={**EVENT, **TUE_THU, **overrides}
+    )
+    assert res.status_code == 400
+    assert events_of(client, code) == []
+
+
+@pytest.mark.parametrize("repeat", [{"freq": "hourly"}, {"freq": "daily", "interval": 0}, {"freq": "weekly", "days": [7]}])
+def test_invalid_repeat_values_are_rejected(client, repeat):
+    code = make_group(client)
+    user_id = make_member(client, code)
+    res = client.post(f"/members/{user_id}/events", params={"group_code": code}, json={**EVENT, "repeat": repeat})
+    assert res.status_code == 422
+
+
+def test_deleting_one_date(client, series):
+    assert series("DELETE", "one", "2026-03-19").status_code == 200
+    assert [d for d, _ in dates_of(client, series.code)] == ["03-17", "03-24", "03-26", "03-31", "04-02"]
+
+
+def test_deleting_a_date_and_the_rest(client, series):
+    assert series("DELETE", "following", "2026-03-24").status_code == 200
+    assert [d for d, _ in dates_of(client, series.code)] == ["03-17", "03-19"]
+
+
+def test_deleting_from_the_first_date_leaves_nothing_behind(client, series):
+    series("DELETE", "following", "2026-03-17")
+    assert events_of(client, series.code) == []
+
+
+def test_deleting_every_date_one_by_one_leaves_nothing_behind(client, series):
+    series("DELETE", "following", "2026-03-24")
+    series("DELETE", "one", "2026-03-17")
+    series("DELETE", "one", "2026-03-19")
+    assert events_of(client, series.code) == []
+
+
+def test_deleting_all_dates(client, series):
+    series("DELETE", "all", "2026-03-24")
+    assert events_of(client, series.code) == []
+
+
+def test_editing_one_date(client, series):
+    body = {"title": "Moved", "start_time": "2026-03-20T11:00:00", "end_time": "2026-03-20T12:00:00"}
+    res = series("PATCH", "one", "2026-03-19", body)
+    assert res.status_code == 200
+    assert res.json()["repeat"] is None
+    assert dates_of(client, series.code, days=12) == [
+        ("03-17", "Dentist"), ("03-20", "Moved"), ("03-24", "Dentist"), ("03-26", "Dentist"),
+    ]
+
+
+def test_editing_a_date_and_the_rest(client, series):
+    res = series("PATCH", "following", "2026-03-24", {"title": "New"})
+    assert res.json()["start_time"] == "2026-03-24T09:00:00"
+    assert dates_of(client, series.code, days=14) == [
+        ("03-17", "Dentist"), ("03-19", "Dentist"), ("03-24", "New"), ("03-26", "New"),
+    ]
+
+
+def test_moving_a_series_keeps_its_removed_dates_removed(client, series):
+    series("DELETE", "one", "2026-03-26")
+    body = {
+        "start_time": "2026-03-25T09:00:00",
+        "end_time": "2026-03-25T10:00:00",
+        "repeat": {"freq": "weekly", "days": [3, 5]},
+    }
+    assert series("PATCH", "following", "2026-03-24", body).status_code == 200
+    assert [d for d, _ in dates_of(client, series.code)] == ["03-17", "03-19", "03-25", "04-01", "04-03"]
+
+
+def test_editing_from_the_first_date_reuses_the_series(client, series):
+    series("PATCH", "following", "2026-03-17", {"title": "New"})
+    [event] = events_of(client, series.code)
+    assert (event["event_id"], event["title"]) == (series.event_id, "New")
+
+
+def test_editing_all_dates_keeps_the_first_date(client, series):
+    body = {"title": "New", "start_time": "2026-03-26T14:00:00", "end_time": "2026-03-26T15:30:00"}
+    assert series("PATCH", "all", "2026-03-26", body).status_code == 200
+    [event] = events_of(client, series.code)
+    assert event["title"] == "New"
+    assert event["start_time"] == "2026-03-17T14:00:00"
+    assert event["end_time"] == "2026-03-17T15:30:00"
+
+
+def test_all_dates_cannot_move_to_another_day(client, series):
+    body = {"start_time": "2026-03-27T09:00:00", "end_time": "2026-03-27T10:00:00"}
+    assert series("PATCH", "all", "2026-03-26", body).status_code == 400
+    assert events_of(client, series.code)[0]["start_time"] == TUE_THU["start_time"]
+
+
+def test_stopping_a_repeat_keeps_the_earlier_dates(client, series):
+    assert series("PATCH", "following", "2026-03-24", {"repeat": None}).status_code == 200
+    assert [d for d, _ in dates_of(client, series.code)] == ["03-17", "03-19", "03-24"]
+
+
+def test_an_ordinary_event_can_start_repeating(client):
+    code = make_group(client)
+    user_id = make_member(client, code)
+    event_id = make_event(client, code, user_id)[0]["event_id"]
+    res = client.patch(
+        f"/members/{user_id}/events/{event_id}",
+        params={"group_code": code},
+        json={"repeat": {"freq": "weekly"}},
+    )
+    assert res.json()["repeat"]["days"] == [0]
+    assert [d for d, _ in dates_of(client, code)] == ["03-15", "03-22", "03-29"]
+
+
+@pytest.mark.parametrize("method", ["PATCH", "DELETE"])
+@pytest.mark.parametrize("occurrence", [None, "2026-03-18"])
+def test_a_date_outside_the_series_is_rejected(client, series, method, occurrence):
+    assert series(method, "one", occurrence, {"title": "New"}).status_code == 400
+    assert events_of(client, series.code)[0]["skips"] == []
+
+
+def test_a_failed_series_edit_changes_nothing(client, series):
+    body = {"start_time": "2026-03-24T22:00:00", "end_time": "2026-03-25T02:00:00"}
+    assert series("PATCH", "following", "2026-03-24", body).status_code == 400
+    [event] = events_of(client, series.code)
+    assert event["repeat"]["until"] is None
 
 
 # ── Members ──────────────────────────────────────────────────────────────────
