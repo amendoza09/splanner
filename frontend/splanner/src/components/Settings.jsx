@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { deleteGroup } from "../api";
+import DisplaySettings from "./DisplaySettings";
 import SoftwareUpdate from "./SoftwareUpdate";
 import WeatherLocation from "./WeatherLocation";
 
@@ -53,6 +54,7 @@ const Settings = ({ isOpen, onClose, groupCode, onLogout, onRegenerateCode }) =>
           <p className="text-xs text-gray-400 mb-1">Group Code</p>
           <p className="font-mono font-bold tracking-widest text-lg">{groupCode}</p>
         </div>
+        <DisplaySettings />
         <WeatherLocation />
         <SoftwareUpdate />
         <div className="flex flex-col gap-3">

@@ -90,6 +90,19 @@ npm run electron-dev`}</Code>
           <Code>{`NODE_OPTIONS=--max-old-space-size=4096 npm run electron-prod`}</Code>
         </Step>
 
+        <Step n={5} title="Set up screen sleep (optional)">
+          <p>
+            In the desktop app, open Settings to set the brightness and a sleep timer. Tap the
+            screen to wake it. On the official Raspberry Pi touchscreen this controls the real
+            backlight; other displays are dimmed and blacked out by the app instead.
+          </p>
+          <p>
+            On a Pi, turn off the system's own screen blanking so the two don't conflict. Run this,
+            then choose Display Options, then Screen Blanking:
+          </p>
+          <Code>{`sudo raspi-config`}</Code>
+        </Step>
+
         <Reveal className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-800 flex flex-col gap-2">
           <p className="font-semibold">A couple of gotchas</p>
           <p>

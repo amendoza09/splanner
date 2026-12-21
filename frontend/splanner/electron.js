@@ -1,5 +1,6 @@
-const { app, BrowserWindow } = require("electron");
+const { app, BrowserWindow, ipcMain } = require("electron");
 const path = require("path");
+const { createDisplay } = require("./display");
 const { startUpdates } = require("./updater");
 
 const NIGHTLY_RELOAD_HOUR = 3;
@@ -11,6 +12,31 @@ app.commandLine.appendSwitch("touch-events", "enabled");
 const gotTheLock = app.requestSingleInstanceLock();
 if(!gotTheLock) {
   app.quit();
+}
+
+function setupDisplay() {
+  const display = createDisplay({
+    stateFile: path.join(app.getPath("userData"), "display.json"),
+    onChange: (state) => {
+      // A crashed page can't receive this; it reads the state when it reloads.
+      BrowserWindow.getAllWindows()
+        .filter((win) => !win.webContents.isCrashed())
+        .forEach((win) => win.webContents.send("display:changed", state));
+    },
+  });
+  ipcMain.on("display:get", (event) => { event.returnValue = display.getState(); });
+  ipcMain.on("display:set-brightness", (_event, percent) => display.setBrightness(percent));
+  ipcMain.on("display:set-sleep-minutes", (_event, minutes) => display.setSleepMinutes(minutes));
+  ipcMain.on("display:set-asleep", (_event, asleep) => display.setAsleep(asleep));
+  app.on("will-quit", () => display.shutdown());
+  return display;
+}
+
+// Only the page can see the tap that wakes the screen, so a page that is gone
+// must not leave it dark.
+function wakeIfPageFails(win, display) {
+  win.webContents.on("render-process-gone", () => display.setAsleep(false));
+  win.webContents.on("did-fail-load", () => display.setAsleep(false));
 }
 
 function reloadAfterCrash(win) {
@@ -27,7 +53,7 @@ function reloadAfterCrash(win) {
 // Checks the clock every minute rather than setting one long timer, so a device
 // that was asleep at 3 AM doesn't reload later in the day while someone is using it.
 // A downloaded update is installed instead, which restarts the app.
-function scheduleNightlyReload(win, updates) {
+function scheduleNightlyReload(win, updates, display) {
   // An app that starts during that hour, such as after an update, is fresh already.
   const startedAt = new Date();
   let lastReloadDay = startedAt.getHours() === NIGHTLY_RELOAD_HOUR ? startedAt.toDateString() : null;
@@ -37,7 +63,10 @@ function scheduleNightlyReload(win, updates) {
     const today = now.toDateString();
     if (lastReloadDay === today) return;
     lastReloadDay = today;
+    // An overnight update shouldn't leave the room lit up.
+    display.resumeSleepAfterRestart(true);
     if (await updates.install()) return;
+    display.resumeSleepAfterRestart(false);
     if (!win.isDestroyed()) win.reload();
   }, 60 * 1000);
   win.on("closed", () => clearInterval(timer));
@@ -50,7 +79,7 @@ function isKiosk() {
   return app.commandLine.hasSwitch("kiosk") || process.platform === "linux";
 }
 
-function createWindow() {
+function createWindow(display) {
   const kiosk = isKiosk();
   const win = new BrowserWindow({
     title: "Splanner",
@@ -66,8 +95,9 @@ function createWindow() {
     },
   });
 
+  wakeIfPageFails(win, display);
   reloadAfterCrash(win);
-  scheduleNightlyReload(win, startUpdates(win));
+  scheduleNightlyReload(win, startUpdates(win), display);
 
   if (!app.isPackaged) {
     win.loadURL("http://localhost:3000");
@@ -86,6 +116,6 @@ function createWindow() {
 // open a window on its way out.
 if (gotTheLock) {
   app.whenReady().then(() => {
-    createWindow();
+    createWindow(setupDisplay());
   });
 }
