@@ -261,7 +261,6 @@ The backend broadcasts Socket.IO events to every client in a group's room (joine
 
 ### Desktop app
 
-- **No ads** — the desktop app no longer loads the ad script or shows ad rails
 - **Automatic recovery** — the app reloads itself if the page crashes
 - **Nightly reload** — the app reloads once during the 3 AM hour, device time, to stay healthy when left running
 

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, session } = require("electron");
+const { app, BrowserWindow } = require("electron");
 const path = require("path");
 
 const NIGHTLY_RELOAD_HOUR = 3;
@@ -10,14 +10,6 @@ app.commandLine.appendSwitch("touch-events", "enabled");
 const gotTheLock = app.requestSingleInstanceLock();
 if(!gotTheLock) {
   app.quit();
-}
-
-// The website serves ads from the shared index.html; the desktop app never should.
-function blockAds() {
-  session.defaultSession.webRequest.onBeforeRequest(
-    { urls: ["*://pagead2.googlesyndication.com/*"] },
-    (_details, callback) => callback({ cancel: true })
-  );
 }
 
 function reloadAfterCrash(win) {
@@ -81,7 +73,6 @@ function createWindow() {
 // open a window on its way out.
 if (gotTheLock) {
   app.whenReady().then(() => {
-    blockAds();
     createWindow();
   });
 }

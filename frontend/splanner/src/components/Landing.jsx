@@ -2,7 +2,6 @@ import { Link, Navigate } from "react-router-dom";
 import { FaGithub } from "react-icons/fa";
 import Header from "./Header";
 import Reveal from "./Reveal";
-import AdRail from "./AdRail";
 
 const FEATURES = [
   { title: "Shared Calendar", desc: "Everyone in the group sees the same week and month view, always in sync." },
@@ -26,8 +25,6 @@ const Landing = () => {
 
   return (
     <div className="min-h-screen bg-[#f7f7f5]">
-      <AdRail side="left" />
-      <AdRail side="right" />
       <Header />
 
       <Reveal as="section" className="flex flex-col items-center text-center px-6 pt-16 pb-12 max-w-2xl mx-auto">
