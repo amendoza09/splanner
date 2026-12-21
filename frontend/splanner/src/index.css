@@ -50,6 +50,21 @@
   }
 }
 
+/* While the on-screen keyboard is open (see OnScreenKeyboard.jsx), screens and
+   sheets shrink to the space above it. */
+.keyboard-open .h-screen {
+  height: calc(100vh - var(--keyboard-height));
+}
+
+.keyboard-open .sheet-backdrop {
+  padding-bottom: var(--keyboard-height);
+}
+
+.keyboard-open .sheet-panel {
+  max-height: calc(100vh - var(--keyboard-height) - 8px);
+  overflow-y: auto;
+}
+
 /* Shared pill-button feel for marketing CTAs (Header, Landing) */
 .btn-pill {
   display: inline-flex;

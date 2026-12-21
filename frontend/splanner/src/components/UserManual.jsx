@@ -1,5 +1,7 @@
+import { Link } from "react-router-dom";
 import Header from "./Header";
 import Reveal from "./Reveal";
+import { showWebsite } from "../platform";
 
 const displayFont = { fontFamily: "var(--font-display)" };
 
@@ -23,11 +25,19 @@ const List = ({ items }) => (
 );
 
 const UserManual = () => {
+  // The desktop app has no header, so this is its only way out of this page.
+  const showBack = !showWebsite || localStorage.getItem("groupCode");
+
   return (
     <div className="min-h-screen bg-[#f7f7f5]">
       <Header />
 
       <div className="max-w-2xl mx-auto px-6 py-12">
+        {showBack && (
+          <Link to="/app" className="inline-flex items-center h-11 mb-4 text-sm font-medium text-gray-500 underline">
+            ← Back to calendar
+          </Link>
+        )}
         <Reveal className="pb-2">
           <h1 className="text-4xl text-gray-900 mb-3" style={displayFont}>
             User Manual
@@ -63,7 +73,8 @@ const UserManual = () => {
           />
           <p>
             The current local temperature shows in the top-right corner, pulled from your
-            device's location automatically.
+            device's location automatically. If it's missing or wrong, enter a US ZIP code in
+            Settings.
           </p>
         </Section>
 
@@ -131,8 +142,9 @@ const UserManual = () => {
         <Section title="Settings">
           <p>
             The gear icon (bottom of the sidebar on desktop, or in the mobile menu) shows your
-            group's code, in case you need to invite someone else, and a "Log out" option that
-            clears the saved group from this device.
+            group's code, in case you need to invite someone else. You can also set the weather
+            location by ZIP code, open this manual, request a new group code, delete the group, or
+            log out, which clears the saved group from this device.
           </p>
         </Section>
       </div>

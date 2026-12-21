@@ -1,5 +1,8 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { deleteGroup } from "../api";
+import SoftwareUpdate from "./SoftwareUpdate";
+import WeatherLocation from "./WeatherLocation";
 
 const Settings = ({ isOpen, onClose, groupCode, onLogout, onRegenerateCode }) => {
   const [confirmingRegenerate, setConfirmingRegenerate] = useState(false);
@@ -41,7 +44,7 @@ const Settings = ({ isOpen, onClose, groupCode, onLogout, onRegenerateCode }) =>
 
   return (
     <div className="sheet-backdrop fixed inset-0 bg-black/60 flex flex-col justify-end z-50">
-      <div className="sheet-panel bg-white rounded-t-2xl p-5 flex flex-col gap-5">
+      <div className="sheet-panel bg-white rounded-t-2xl p-5 flex flex-col gap-5 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between">
           <h2 className="font-bold text-base">Settings</h2>
           <button onClick={handleClose} className="text-gray-400 w-10 h-10 flex items-center justify-center text-xl">✕</button>
@@ -50,7 +53,12 @@ const Settings = ({ isOpen, onClose, groupCode, onLogout, onRegenerateCode }) =>
           <p className="text-xs text-gray-400 mb-1">Group Code</p>
           <p className="font-mono font-bold tracking-widest text-lg">{groupCode}</p>
         </div>
+        <WeatherLocation />
+        <SoftwareUpdate />
         <div className="flex flex-col gap-3">
+          <Link to="/manual" className="w-full py-3 rounded-xl bg-gray-100 text-gray-600 font-medium text-sm text-center">
+            User manual
+          </Link>
           {confirmingRegenerate ? (
             <div className="rounded-xl bg-red-50 p-3 flex flex-col gap-2">
               <p className="text-xs text-red-500">

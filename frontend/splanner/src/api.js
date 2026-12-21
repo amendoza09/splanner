@@ -1,8 +1,8 @@
 import axios from "axios";
+import { getServerUrl } from "./server";
 
-const API_URL = process.env.REACT_APP_API_URL;
 const API = axios.create({
-  baseURL: API_URL,
+  baseURL: getServerUrl(),
   timeout: 15000,
 });
 
@@ -67,19 +67,27 @@ export const updateEvent = async(groupCode, userID, eventID, updatedPayload) => 
 }
 
 const COORDS_KEY  = "weather_coords";
-const GRID_KEY    = "weather_grid"; 
+const GRID_KEY    = "weather_grid";
+
+// Fired when the location changes, so the calendar can refetch the weather.
+export const WEATHER_LOCATION_EVENT = "weather-location-changed";
+
+const getSavedCoords = () => JSON.parse(localStorage.getItem(COORDS_KEY));
 
 const requestCoords = () =>
   new Promise((resolve, reject) =>
     navigator.geolocation.getCurrentPosition(resolve, reject)
   );
- 
+
 const getCachedOrRequestCoords = async () => {
-  const cached = localStorage.getItem(COORDS_KEY);
-  if (cached) return JSON.parse(cached);
- 
+  const cached = getSavedCoords();
+  if (cached) return cached;
+
   // First time — prompt for permission and cache the result
   const position = await requestCoords();
+  // A ZIP code entered while waiting wins over the device's location.
+  const chosen = getSavedCoords();
+  if (chosen) return chosen;
   const coords = {
     lat: position.coords.latitude,
     lon: position.coords.longitude,
@@ -87,17 +95,40 @@ const getCachedOrRequestCoords = async () => {
   localStorage.setItem(COORDS_KEY, JSON.stringify(coords));
   return coords;
 };
+
+// The place name for a location set by ZIP code, or null when the device's own
+// location is used.
+export const getWeatherPlace = () => getSavedCoords()?.place ?? null;
+
+// Geolocation often fails in Electron on Linux, so a location can also be set
+// by ZIP code. Rejects if the ZIP code doesn't exist.
+export const setWeatherZip = async (zip) => {
+  const res = await axios.get(`https://api.zippopotam.us/us/${zip}`, { timeout: 15000 });
+  const found = res.data.places[0];
+  const place = `${found["place name"]}, ${found["state abbreviation"]}`;
+  localStorage.setItem(COORDS_KEY, JSON.stringify({ lat: found.latitude, lon: found.longitude, place }));
+  window.dispatchEvent(new Event(WEATHER_LOCATION_EVENT));
+  return place;
+};
+
+export const clearWeatherLocation = () => {
+  localStorage.removeItem(COORDS_KEY);
+  window.dispatchEvent(new Event(WEATHER_LOCATION_EVENT));
+};
+
 const getGrid = async (lat, lon) => {
-  const cached = localStorage.getItem(GRID_KEY);
-  if (cached) return JSON.parse(cached);
- 
+  const cached = JSON.parse(localStorage.getItem(GRID_KEY));
+  if (cached && cached.lat === lat && cached.lon === lon) return cached;
+
   // NWS points API resolves lat/lon → gridId, gridX, gridY
   const res = await axios.get(`https://api.weather.gov/points/${lat},${lon}`);
   const { gridId, gridX, gridY } = res.data.properties;
-  const grid = { gridId, gridX, gridY };
+  const grid = { gridId, gridX, gridY, lat, lon };
   localStorage.setItem(GRID_KEY, JSON.stringify(grid));
   return grid;
-};export const getWeather = async () => {
+};
+
+export const getWeather = async () => {
   const { lat, lon } = await getCachedOrRequestCoords();
   const { gridId, gridX, gridY } = await getGrid(lat, lon);
   const res = await axios.get(

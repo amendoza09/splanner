@@ -1,5 +1,6 @@
-const { app, BrowserWindow, session } = require("electron");
+const { app, BrowserWindow } = require("electron");
 const path = require("path");
+const { startUpdates } = require("./updater");
 
 const NIGHTLY_RELOAD_HOUR = 3;
 const CRASH_RELOAD_DELAY_MS = 2000;
@@ -10,14 +11,6 @@ app.commandLine.appendSwitch("touch-events", "enabled");
 const gotTheLock = app.requestSingleInstanceLock();
 if(!gotTheLock) {
   app.quit();
-}
-
-// The website serves ads from the shared index.html; the desktop app never should.
-function blockAds() {
-  session.defaultSession.webRequest.onBeforeRequest(
-    { urls: ["*://pagead2.googlesyndication.com/*"] },
-    (_details, callback) => callback({ cancel: true })
-  );
 }
 
 function reloadAfterCrash(win) {
@@ -33,36 +26,48 @@ function reloadAfterCrash(win) {
 
 // Checks the clock every minute rather than setting one long timer, so a device
 // that was asleep at 3 AM doesn't reload later in the day while someone is using it.
-function scheduleNightlyReload(win) {
-  let lastReloadDay = null;
-  const timer = setInterval(() => {
+// A downloaded update is installed instead, which restarts the app.
+function scheduleNightlyReload(win, updates) {
+  // An app that starts during that hour, such as after an update, is fresh already.
+  const startedAt = new Date();
+  let lastReloadDay = startedAt.getHours() === NIGHTLY_RELOAD_HOUR ? startedAt.toDateString() : null;
+  const timer = setInterval(async () => {
     const now = new Date();
     if (now.getHours() !== NIGHTLY_RELOAD_HOUR) return;
     const today = now.toDateString();
     if (lastReloadDay === today) return;
     lastReloadDay = today;
-    win.reload();
+    if (await updates.install()) return;
+    if (!win.isDestroyed()) win.reload();
   }, 60 * 1000);
   win.on("closed", () => clearInterval(timer));
 }
 
+// A Raspberry Pi is usually a wall display, so Linux starts in kiosk mode and
+// other systems get a normal window. --kiosk and --windowed override that.
+function isKiosk() {
+  if (app.commandLine.hasSwitch("windowed")) return false;
+  return app.commandLine.hasSwitch("kiosk") || process.platform === "linux";
+}
+
 function createWindow() {
+  const kiosk = isKiosk();
   const win = new BrowserWindow({
     title: "Splanner",
-    fullscreen: true,
-    kiosk: true,
-    frame: false,
+    width: 1280,
+    height: 800,
     autoHideMenuBar: true,
-    alwaysOnTop: true,
+    ...(kiosk && { fullscreen: true, kiosk: true, frame: false, alwaysOnTop: true }),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      preload: path.join(__dirname, "preload.js"),
       scrollBounce:true
     },
   });
 
   reloadAfterCrash(win);
-  scheduleNightlyReload(win);
+  scheduleNightlyReload(win, startUpdates(win));
 
   if (!app.isPackaged) {
     win.loadURL("http://localhost:3000");
@@ -81,7 +86,6 @@ function createWindow() {
 // open a window on its way out.
 if (gotTheLock) {
   app.whenReady().then(() => {
-    blockAds();
     createWindow();
   });
 }

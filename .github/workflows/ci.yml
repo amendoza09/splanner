@@ -3,6 +3,8 @@ name: CI
 on:
   pull_request:
     branches: [main]
+  # The release workflow runs these same checks.
+  workflow_call:
 
 jobs:
   backend:
