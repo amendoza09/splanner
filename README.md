@@ -74,7 +74,7 @@ npm run electron-prod
 > NODE_OPTIONS=--max-old-space-size=4096 npm run electron-prod
 > ```
 
-> `REACT_APP_API_URL` is baked into the app at build time, not read at runtime — set it before running `electron-prod` and rebuild if it changes.
+> `REACT_APP_API_URL` is baked into the app at build time as the default server. The website always uses it, so rebuild if it changes. The desktop app can switch servers without a rebuild: choose **Use my own server** on the join screen.
 
 ---
 
