@@ -2,7 +2,7 @@ import { Link, Navigate } from "react-router-dom";
 import { FaGithub } from "react-icons/fa";
 import Header from "./Header";
 import Reveal from "./Reveal";
-import AdRail from "./AdRail";
+import { showWebsite } from "../platform";
 
 const FEATURES = [
   { title: "Shared Calendar", desc: "Everyone in the group sees the same week and month view, always in sync." },
@@ -20,14 +20,12 @@ const PI_POINTS = [
 const displayFont = { fontFamily: "var(--font-display)" };
 
 const Landing = () => {
-  // Returning users (and the kiosk/Pi build) already have a saved group —
-  // skip the marketing page and go straight into the calendar.
-  if (localStorage.getItem("groupCode")) return <Navigate to="/app" replace />;
+  // The desktop app and returning users skip the marketing page and go
+  // straight into the calendar.
+  if (!showWebsite || localStorage.getItem("groupCode")) return <Navigate to="/app" replace />;
 
   return (
     <div className="min-h-screen bg-[#f7f7f5]">
-      <AdRail side="left" />
-      <AdRail side="right" />
       <Header />
 
       <Reveal as="section" className="flex flex-col items-center text-center px-6 pt-16 pb-12 max-w-2xl mx-auto">

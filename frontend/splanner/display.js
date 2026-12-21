@@ -38,6 +38,7 @@ function createDisplay({ stateFile, backlightRoot = "/sys/class/backlight", onCh
   let sleepMinutes = 0;
   let asleep = false;
   let saveTimer = null;
+  let resumeSleep = false;
 
   const getState = () => ({ brightness, sleepMinutes, asleep, hardware: Boolean(backlight) });
 
@@ -52,12 +53,11 @@ function createDisplay({ stateFile, backlightRoot = "/sys/class/backlight", onCh
     }
   };
 
-  const flush = () => {
-    if (!saveTimer) return;
+  const write = (extra) => {
     clearTimeout(saveTimer);
     saveTimer = null;
     try {
-      fs.writeFileSync(stateFile, JSON.stringify({ brightness, sleepMinutes }));
+      fs.writeFileSync(stateFile, JSON.stringify({ brightness, sleepMinutes, ...extra }));
     } catch (e) {
       console.error("Could not save display settings:", e.message);
     }
@@ -66,7 +66,7 @@ function createDisplay({ stateFile, backlightRoot = "/sys/class/backlight", onCh
   // Dragging the slider makes many changes; write to the SD card once.
   const save = () => {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(flush, SAVE_DELAY_MS);
+    saveTimer = setTimeout(write, SAVE_DELAY_MS);
   };
 
   const readBacklight = () => {
@@ -88,6 +88,10 @@ function createDisplay({ stateFile, backlightRoot = "/sys/class/backlight", onCh
   if (Number.isFinite(saved.brightness)) brightness = clampBrightness(saved.brightness);
   else if (backlight) brightness = readBacklight();
   if (SLEEP_MINUTES.includes(saved.sleepMinutes)) sleepMinutes = saved.sleepMinutes;
+  if (saved.resumeAsleep === true) {
+    asleep = true;
+    write(); // Only for this start.
+  }
   apply();
 
   return {
@@ -111,9 +115,14 @@ function createDisplay({ stateFile, backlightRoot = "/sys/class/backlight", onCh
       apply();
       onChange(getState());
     },
+    // While on, an app that quits asleep starts asleep again.
+    resumeSleepAfterRestart(value) {
+      resumeSleep = value;
+    },
     // Never leave the screen dark with no app running to wake it.
     shutdown() {
-      flush();
+      if (asleep && resumeSleep) write({ resumeAsleep: true });
+      else if (saveTimer) write();
       if (asleep) {
         asleep = false;
         apply();

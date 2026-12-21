@@ -7,7 +7,9 @@ import Landing from './components/Landing';
 import UserManual from './components/UserManual';
 import SelfHost from './components/SelfHost';
 import ErrorBoundary from './components/ErrorBoundary';
+import OnScreenKeyboard from './components/OnScreenKeyboard';
 import SleepScreen from './components/SleepScreen';
+import { hasOnScreenKeyboard } from './platform';
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(
@@ -21,6 +23,7 @@ root.render(
           <Route path="/self-host" element={<SelfHost />} />
         </Routes>
       </HashRouter>
+      {hasOnScreenKeyboard && <OnScreenKeyboard />}
     </ErrorBoundary>
     {/* Outside the boundary, so a render error can't leave a dark screen that won't wake. */}
     <SleepScreen />

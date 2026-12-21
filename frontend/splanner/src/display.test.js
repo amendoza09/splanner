@@ -72,3 +72,16 @@ test('works without a backlight or a readable settings file', () => {
   display.setAsleep(true);
   expect(display.getState()).toEqual({ brightness: 100, sleepMinutes: 0, asleep: true, hardware: false });
 });
+
+test('an overnight update goes back to sleep once, and lights the screen in between', () => {
+  const display = open();
+  display.setSleepMinutes(5);
+  display.setAsleep(true);
+  display.resumeSleepAfterRestart(true);
+  display.shutdown();
+  expect(raw()).toBe(255);
+  const updated = open();
+  expect(updated.getState()).toMatchObject({ asleep: true, sleepMinutes: 5 });
+  expect(raw()).toBe(0);
+  expect(open().getState().asleep).toBe(false);
+});
