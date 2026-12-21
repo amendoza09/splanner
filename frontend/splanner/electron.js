@@ -1,5 +1,6 @@
 const { app, BrowserWindow } = require("electron");
 const path = require("path");
+const { startUpdates } = require("./updater");
 
 const NIGHTLY_RELOAD_HOUR = 3;
 const CRASH_RELOAD_DELAY_MS = 2000;
@@ -25,15 +26,19 @@ function reloadAfterCrash(win) {
 
 // Checks the clock every minute rather than setting one long timer, so a device
 // that was asleep at 3 AM doesn't reload later in the day while someone is using it.
-function scheduleNightlyReload(win) {
-  let lastReloadDay = null;
-  const timer = setInterval(() => {
+// A downloaded update is installed instead, which restarts the app.
+function scheduleNightlyReload(win, updates) {
+  // An app that starts during that hour, such as after an update, is fresh already.
+  const startedAt = new Date();
+  let lastReloadDay = startedAt.getHours() === NIGHTLY_RELOAD_HOUR ? startedAt.toDateString() : null;
+  const timer = setInterval(async () => {
     const now = new Date();
     if (now.getHours() !== NIGHTLY_RELOAD_HOUR) return;
     const today = now.toDateString();
     if (lastReloadDay === today) return;
     lastReloadDay = today;
-    win.reload();
+    if (await updates.install()) return;
+    if (!win.isDestroyed()) win.reload();
   }, 60 * 1000);
   win.on("closed", () => clearInterval(timer));
 }
@@ -56,12 +61,13 @@ function createWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      preload: path.join(__dirname, "preload.js"),
       scrollBounce:true
     },
   });
 
   reloadAfterCrash(win);
-  scheduleNightlyReload(win);
+  scheduleNightlyReload(win, startUpdates(win));
 
   if (!app.isPackaged) {
     win.loadURL("http://localhost:3000");

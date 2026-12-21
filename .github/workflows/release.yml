@@ -1,0 +1,75 @@
+name: Release
+
+# Publishes the Raspberry Pi app when main has a version that isn't released
+# yet. To release, raise "version" in frontend/splanner/package.json.
+on:
+  push:
+    branches: [main]
+
+concurrency: release
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      is_new: ${{ steps.check.outputs.is_new }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(jq -r .version frontend/splanner/package.json)"
+          released=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          if grep -qxF "$tag" <<< "$released"; then is_new=false; else is_new=true; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "is_new=$is_new" >> "$GITHUB_OUTPUT"
+          echo "$tag is_new=$is_new"
+
+  test:
+    needs: version
+    if: needs.version.outputs.is_new == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  raspberry-pi:
+    needs: [version, test]
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: frontend/splanner
+    env:
+      REACT_APP_API_URL: ${{ vars.REACT_APP_API_URL }}
+    steps:
+      - name: Require the backend URL
+        working-directory: .
+        run: |
+          if [ -z "$REACT_APP_API_URL" ]; then
+            echo "::error::Add a REACT_APP_API_URL repository variable (Settings > Secrets and variables > Actions > Variables)."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: npm ci
+      - run: npm run build
+      # The publish settings add app-update.yml, which turns on self-updating.
+      - name: Package the AppImage
+        run: >
+          npx electron-builder --linux AppImage --arm64 --publish never
+          -c.publish.provider=github
+          -c.publish.owner=${{ github.repository_owner }}
+          -c.publish.repo=${{ github.event.repository.name }}
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: >
+          gh release create "$TAG" dist/Splanner-arm64.AppImage dist/latest-linux-arm64.yml
+          --target "$GITHUB_SHA" --title "$TAG" --generate-notes

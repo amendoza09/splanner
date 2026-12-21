@@ -76,6 +76,12 @@ npm run electron-prod
 
 > `REACT_APP_API_URL` is baked into the app at build time as the default server. The website always uses it, so rebuild if it changes. The desktop app can switch servers without a rebuild: choose **Use my own server** on the join screen.
 
+#### Releases
+
+Merging to `main` with a higher `version` in `frontend/splanner/package.json` publishes the Raspberry Pi app (64-bit AppImage) to GitHub Releases. It needs a `REACT_APP_API_URL` repository variable set to the backend's address. Merges that keep the same version don't publish anything.
+
+The published app checks for a new version every hour, and installs it during the 3 AM hour or when someone taps **Update now** in Settings. Apps you build yourself don't update themselves.
+
 ---
 
 ### Backend Setup
