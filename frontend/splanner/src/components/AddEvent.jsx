@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { format } from 'date-fns';
 import { addEventToUser } from '../api';
+import { NO_REPEAT, formToRepeat, repeatError } from '../utils/recurrence';
+import RepeatPicker from './RepeatPicker';
 
 const AddEvent = ({ isOpen, onClose, members, groupCode, onNewEvent }) => {
   const [title, setTitle] = useState("");
@@ -11,6 +13,7 @@ const AddEvent = ({ isOpen, onClose, members, groupCode, onNewEvent }) => {
   const [isTask, setIsTask] = useState(false);
   const [taskStartDate, setTaskStartDate] = useState("");
   const [taskEndDate, setTaskEndDate] = useState("");
+  const [repeat, setRepeat] = useState(NO_REPEAT);
   const [submitting, setSubmitting] = useState(false);
 
   if (!isOpen) return null;
@@ -18,7 +21,10 @@ const AddEvent = ({ isOpen, onClose, members, groupCode, onNewEvent }) => {
   const resetForm = () => {
     setSelectedMember(null); setTitle(""); setIsTask(false);
     setStartTime(""); setEndTime(""); setTaskStartDate(""); setTaskEndDate(""); setNotes("");
+    setRepeat(NO_REPEAT);
   };
+
+  const startKey = isTask ? taskStartDate : startTime.slice(0, 10);
 
   const handleSubmit = async () => {
     if (submitting) return;
@@ -28,6 +34,8 @@ const AddEvent = ({ isOpen, onClose, members, groupCode, onNewEvent }) => {
     if (isTask && (new Date(lastDay) - new Date(taskStartDate)) / 86400000 > 366) {
       alert("All-day events can span at most 366 days"); return;
     }
+    const repeatProblem = repeatError(repeat, startKey, isTask ? lastDay : endTime.slice(0, 10));
+    if (repeatProblem) { alert(repeatProblem); return; }
     try {
       setSubmitting(true);
       await addEventToUser(groupCode, selectedMember.user_id, {
@@ -36,6 +44,7 @@ const AddEvent = ({ isOpen, onClose, members, groupCode, onNewEvent }) => {
         start_time: isTask ? `${taskStartDate}T00:00:00` : `${startTime}:00`,
         end_time: isTask ? `${lastDay}T23:59:59` : `${endTime}:00`,
         notes,
+        repeat: formToRepeat(repeat, startKey),
       });
       resetForm(); onNewEvent(); onClose();
     } catch (e) {
@@ -143,6 +152,8 @@ const AddEvent = ({ isOpen, onClose, members, groupCode, onNewEvent }) => {
             </div>
           </>
         )}
+
+        <RepeatPicker value={repeat} onChange={setRepeat} startKey={startKey} />
 
         <input
           type="text" placeholder="Notes (optional)"

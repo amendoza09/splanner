@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { format, addMonths, subMonths, isSameMonth } from 'date-fns';
 import { generateMonthDays } from '../utils/calendar';
+import { expandEvents } from '../utils/recurrence';
 
 const MonthlyView = ({ members, onDayPress }) => {
   const [currentMonth, setCurrentMonth] = useState(new Date());
@@ -8,11 +9,14 @@ const MonthlyView = ({ members, onDayPress }) => {
   const DAY_LETTERS = ["S", "M", "T", "W", "T", "F", "S"];
   const currentDate = format(new Date(), 'yyyy-MM-dd');
 
+  const monthDays = useMemo(() => generateMonthDays(currentMonth), [currentMonth]);
+
   // Build a map of date -> array of { memberColor, memberName, title }
   const eventsByDate = useMemo(() => {
     const map = {};
+    const days = monthDays.filter(Boolean);
     members.forEach(member => {
-      member.events.forEach(event => {
+      expandEvents(member.events, days).forEach(event => {
         const key = format(new Date(event.start_time), 'yyyy-MM-dd');
         if (!map[key]) map[key] = [];
         map[key].push({
@@ -23,9 +27,7 @@ const MonthlyView = ({ members, onDayPress }) => {
       });
     });
     return map;
-  }, [members]);
-
-  const monthDays = generateMonthDays(currentMonth);
+  }, [members, monthDays]);
 
   return (
     <div className="flex flex-col h-full bg-white">
@@ -35,8 +37,8 @@ const MonthlyView = ({ members, onDayPress }) => {
         {!isSameMonth(currentMonth, new Date()) && (
           <button
             onClick={() => setCurrentMonth(new Date())}
-            className="absolute right-14 top-1/2 -translate-y-1/2 text-[11px] font-medium text-gray-600 px-2 py-0.5 rounded-full border border-gray-300 hover:bg-gray-100 active:bg-gray-200 transition-colors"
-            style={{ minHeight: 'unset', minWidth: 'unset' }}
+            className="absolute right-16 top-1/2 -translate-y-1/2 text-[11px] font-medium text-gray-600 px-2 rounded-full border border-gray-300 hover:bg-gray-100 active:bg-gray-200 transition-colors"
+            style={{ minHeight: 32, minWidth: 48 }}
           >
             Today
           </button>

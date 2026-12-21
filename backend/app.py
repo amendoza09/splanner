@@ -7,8 +7,9 @@ from sqlalchemy.exc import IntegrityError
 from database import get_db, SessionLocal
 from models import Group, User, Event, Chore
 from pydantic import BaseModel, Field
-from datetime import datetime, timedelta, time
-from typing import Optional
+from datetime import date, datetime, timedelta, time
+from typing import Annotated, Literal, Optional
+from recurrence import has_occurrence, matches_rule, occurs_on, weekday
 import socketio
 
 # ── Socket.IO setup ──────────────────────────────────────────────────────────
@@ -96,6 +97,27 @@ def verify_chore_group_code(chore_id: int, group_code: str, db: Session) -> Chor
         raise HTTPException(status_code=403, detail="Invalid group code for this chore")
     return chore
 
+def event_json(event: Event) -> dict:
+    repeat = None
+    if event.repeat_freq:
+        repeat = {
+            "freq": event.repeat_freq,
+            "interval": event.repeat_interval or 1,
+            "days": event.repeat_days,
+            "until": event.repeat_until,
+        }
+    return {
+        "event_id": event.id,
+        "title": event.title,
+        "start_time": event.start_time,
+        "end_time": event.end_time,
+        "notes": event.notes,
+        "user_id": event.user_id,
+        "is_task": event.is_task,
+        "repeat": repeat,
+        "skips": event.repeat_skips or [],
+    }
+
 # ── Routes ────────────────────────────────────────────────────────────────────
 
 @_app.get("/group/{group_code}")
@@ -117,14 +139,7 @@ def get_group(group_code: str, db: Session = Depends(get_db)):
                 "name": user.name,
                 "color": user.color,
                 "events": [
-                    {
-                        "event_id": event.id,
-                        "title": event.title,
-                        "start_time": event.start_time,
-                        "end_time": event.end_time,
-                        "notes": event.notes,
-                        "is_task": event.is_task,
-                    }
+                    event_json(event)
                     for event in user.events
                 ],
             }
@@ -202,12 +217,51 @@ def get_group_members(group_code: str, db: Session = Depends(get_db)):
 
 MAX_EVENT_SPAN_DAYS = 366
 
+class Repeat(BaseModel):
+    freq: Literal["daily", "weekly", "monthly", "yearly"]
+    interval: int = Field(1, ge=1, le=99)
+    days: Optional[list[Annotated[int, Field(ge=0, le=6)]]] = None  # weekly only, 0 = Sunday
+    until: Optional[date] = None
+
 class EventCreate(BaseModel):
     title: str = Field(..., max_length=200)
     start_time: datetime
     end_time: datetime
     is_task: bool = False
     notes: str | None = Field(None, max_length=2000)
+    repeat: Optional[Repeat] = None
+
+def set_repeat(event: Event, repeat: Optional[Repeat]) -> None:
+    event.repeat_freq = repeat.freq if repeat else None
+    event.repeat_interval = repeat.interval if repeat else None
+    event.repeat_until = repeat.until if repeat else None
+    event.repeat_days = None
+    if repeat and repeat.freq == "weekly":
+        event.repeat_days = sorted(set(repeat.days or [weekday(event.start_time.date())]))
+    if not repeat:
+        event.repeat_skips = None
+
+def check_repeat(event: Event) -> None:
+    """Reject a repeating event that spans days or would never appear."""
+    first = event.start_time.date()
+    if event.end_time.date() != first:
+        raise HTTPException(status_code=400, detail="Repeating events must start and end on the same day")
+    # Only a weekly rule can miss its own start date, and then by at most one interval.
+    reach = 7 * (event.repeat_interval + 1) if event.repeat_freq == "weekly" else 1
+    if not any(matches_rule(event, first + timedelta(days=n)) for n in range(reach)):
+        raise HTTPException(status_code=400, detail="The repeat ends before the event first happens")
+
+def check_occurrence(event: Event, occurrence: Optional[date]) -> date:
+    if not event.repeat_freq:
+        raise HTTPException(status_code=400, detail="This event does not repeat")
+    if occurrence is None or not occurs_on(event, occurrence):
+        raise HTTPException(status_code=400, detail="The event does not happen on this date")
+    return occurrence
+
+def skip_occurrence(event: Event, occurrence: date, db: Session) -> None:
+    event.repeat_skips = sorted({*(event.repeat_skips or []), occurrence.isoformat()})
+    if not has_occurrence(event):
+        db.delete(event)
 
 def split_into_days(start: datetime, end: datetime, is_task: bool) -> list[tuple[datetime, datetime]]:
     """Return one (start, end) pair per calendar day; events are stored per day."""
@@ -237,7 +291,24 @@ async def add_event(user_id: int, event: EventCreate, group_code: str, db: Sessi
 
     created_events = []
 
-    for day_start, day_end in split_into_days(event.start_time, event.end_time, event.is_task):
+    if event.repeat:
+        new_event = Event(
+            title=event.title,
+            start_time=event.start_time,
+            end_time=event.end_time,
+            notes=event.notes,
+            user_id=user.id,
+            is_task=event.is_task,
+        )
+        set_repeat(new_event, event.repeat)
+        check_repeat(new_event)
+        db.add(new_event)
+        created_events.append(new_event)
+        days = []
+    else:
+        days = split_into_days(event.start_time, event.end_time, event.is_task)
+
+    for day_start, day_end in days:
         new_event = Event(
             title=event.title,
             start_time=day_start,
@@ -255,27 +326,36 @@ async def add_event(user_id: int, event: EventCreate, group_code: str, db: Sessi
 
     await broadcast(group_code, "refresh", {"reason": "event-added"})
 
-    return [
-        {
-            "event_id": e.id,
-            "title": e.title,
-            "start_time": e.start_time,
-            "end_time": e.end_time,
-            "notes": e.notes,
-            "user_id": e.user_id,
-            "is_task": e.is_task,
-        }
-        for e in created_events
-    ]
+    return [event_json(e) for e in created_events]
+
+# Which dates of a repeating event a change applies to. "one" and "following"
+# also need the date that was tapped, as `occurrence`.
+Scope = Literal["one", "following", "all"]
 
 @_app.delete("/members/{user_id}/events/{event_id}")
-async def delete_event(user_id: int, event_id: int, group_code: str, db: Session = Depends(get_db)):
+async def delete_event(
+    user_id: int,
+    event_id: int,
+    group_code: str,
+    scope: Scope = "all",
+    occurrence: Optional[date] = None,
+    db: Session = Depends(get_db),
+):
     verify_group_code(user_id, group_code, db)
-    event = db.query(Event).filter(Event.id == event_id, Event.user_id == user_id).first()
+    event = db.query(Event).filter(Event.id == event_id, Event.user_id == user_id).with_for_update().first()
     if not event:
         raise HTTPException(status_code=404, detail="Event not found")
 
-    db.delete(event)
+    if scope == "all":
+        db.delete(event)
+    else:
+        occurrence = check_occurrence(event, occurrence)
+        if scope == "one":
+            skip_occurrence(event, occurrence, db)
+        elif has_occurrence(event, before=occurrence):
+            event.repeat_until = occurrence - timedelta(days=1)
+        else:
+            db.delete(event)
     db.commit()
 
     await broadcast(group_code, "refresh", {"reason": "event-deleted"})
@@ -289,29 +369,92 @@ class UpdateEvent(BaseModel):
     is_task: Optional[bool] = None
     notes: Optional[str] = Field(None, max_length=2000)
     user_id: Optional[int] = None
+    repeat: Optional[Repeat] = None
+
+def detach_occurrence(event: Event, occurrence: date, scope: str, db: Session) -> Event:
+    """Separate one date, or it and every later date, from a series.
+
+    Returns the event the edit should be applied to.
+    """
+    skips = [d for d in event.repeat_skips or [] if d > occurrence.isoformat()]
+    start_time = datetime.combine(occurrence, event.start_time.time())
+    end_time = datetime.combine(occurrence, event.end_time.time())
+
+    if scope == "following" and not has_occurrence(event, before=occurrence):
+        # Nothing earlier would be left behind, so the series itself can change.
+        event.start_time, event.end_time, event.repeat_skips = start_time, end_time, skips
+        return event
+
+    detached = Event(
+        title=event.title,
+        start_time=start_time,
+        end_time=end_time,
+        notes=event.notes,
+        user_id=event.user_id,
+        is_task=event.is_task,
+    )
+    if scope == "following":
+        detached.repeat_freq = event.repeat_freq
+        detached.repeat_interval = event.repeat_interval
+        detached.repeat_days = event.repeat_days
+        detached.repeat_until = event.repeat_until
+        detached.repeat_skips = skips
+        event.repeat_until = occurrence - timedelta(days=1)
+    else:
+        skip_occurrence(event, occurrence, db)
+    db.add(detached)
+    return detached
 
 @_app.patch("/members/{user_id}/events/{event_id}")
 async def update_event(
-    user_id: int, event_id: int, payload: UpdateEvent, group_code: str, db: Session = Depends(get_db)
+    user_id: int,
+    event_id: int,
+    payload: UpdateEvent,
+    group_code: str,
+    scope: Scope = "all",
+    occurrence: Optional[date] = None,
+    db: Session = Depends(get_db),
 ):
     user = verify_group_code(user_id, group_code, db)
-    event = db.query(Event).filter(Event.id == event_id, Event.user_id == user_id).first()
+    event = db.query(Event).filter(Event.id == event_id, Event.user_id == user_id).with_for_update().first()
     if not event:
         raise HTTPException(status_code=404, detail="Event not found")
 
-    update_data = payload.dict(exclude_unset=True)
+    update_data = payload.dict(exclude_unset=True, exclude={"repeat"})
     new_user_id = update_data.get("user_id")
     if new_user_id is not None:
         new_user = db.query(User).filter(User.id == new_user_id).first()
         if not new_user or new_user.group_id != user.group_id:
             raise HTTPException(status_code=400, detail="Target user must belong to the same group")
 
+    if scope != "all":
+        occurrence = check_occurrence(event, occurrence)
+        event = detach_occurrence(event, occurrence, scope, db)
+    elif event.repeat_freq and occurrence:
+        # The times sent are for the date that was tapped. Keep the series'
+        # first date and take only the time of day from them.
+        for key in ("start_time", "end_time"):
+            if update_data.get(key):
+                if update_data[key].date() != occurrence:
+                    raise HTTPException(status_code=400, detail="Moving to another date can't apply to all events")
+                update_data[key] = datetime.combine(event.start_time.date(), update_data[key].time())
+
     for key, value in update_data.items():
         setattr(event, key, value)
 
+    if "repeat" in payload.model_fields_set and scope != "one":
+        set_repeat(event, payload.repeat)
+
+    if event.repeat_freq:
+        check_repeat(event)
+        # Dates already removed or edited on their own move along with the series.
+        moved = event.start_time.date() - occurrence if scope == "following" else None
+        if moved and event.repeat_skips:
+            event.repeat_skips = [(date.fromisoformat(d) + moved).isoformat() for d in event.repeat_skips]
+
     # As on create, an event that now crosses midnight is stored per day: this
     # event keeps the first day and each later day becomes a new event.
-    if event.start_time and event.end_time and event.end_time.date() > event.start_time.date():
+    elif event.start_time and event.end_time and event.end_time.date() > event.start_time.date():
         days = split_into_days(event.start_time, event.end_time, event.is_task)
         event.start_time, event.end_time = days[0]
         for day_start, day_end in days[1:]:
@@ -329,15 +472,7 @@ async def update_event(
 
     await broadcast(group_code, "refresh", {"reason": "event-updated"})
 
-    return {
-        "user_id": event.user_id,
-        "event_id": event.id,
-        "title": event.title,
-        "start_time": event.start_time,
-        "end_time": event.end_time,
-        "notes": event.notes,
-        "is_task": event.is_task,
-    }
+    return event_json(event)
 
 # ── Members ───────────────────────────────────────────────────────────────────
 

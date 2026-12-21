@@ -61,3 +61,11 @@ export const layoutEvents = (events) => {
     left: e.col / e.totalCols,
   }));
 };
+
+// Scroll offset that puts `date`'s time of day in the middle of the visible
+// area, stopping at the top and bottom of the day.
+export const getCenteredScrollTop = (date, hourHeight, containerHeight) => {
+  const top = (date.getHours() + date.getMinutes() / 60) * hourHeight;
+  const maxScroll = Math.max(0, 24 * hourHeight - containerHeight);
+  return Math.min(maxScroll, Math.max(0, top - containerHeight / 2));
+};

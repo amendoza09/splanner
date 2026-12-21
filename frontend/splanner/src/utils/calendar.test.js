@@ -1,5 +1,5 @@
 import { format } from 'date-fns';
-import { generateMonthDays, layoutEvents, toISOLocal } from './calendar';
+import { generateMonthDays, layoutEvents, toISOLocal, getCenteredScrollTop } from './calendar';
 
 // `npm test` runs in America/New_York on purpose. A UTC machine can't catch
 // dates that shift a day when they're read as UTC.
@@ -113,5 +113,25 @@ describe('layoutEvents', () => {
     const [laidOut] = layoutEvents(input);
     expect(laidOut).toMatchObject({ title: 'Dentist', color: '#fff' });
     expect(input[0]).not.toHaveProperty('width');
+  });
+});
+
+describe('getCenteredScrollTop', () => {
+  const at = (h, m = 0) => new Date(2026, 0, 15, h, m);
+
+  test('puts the time in the middle of the visible area', () => {
+    expect(getCenteredScrollTop(at(12, 30), 60, 400)).toBe(550);
+  });
+
+  test('stops at the top early in the morning', () => {
+    expect(getCenteredScrollTop(at(1), 60, 400)).toBe(0);
+  });
+
+  test('stops at the bottom late at night', () => {
+    expect(getCenteredScrollTop(at(23), 60, 400)).toBe(1040);
+  });
+
+  test('does not scroll when the whole day fits', () => {
+    expect(getCenteredScrollTop(at(12), 60, 2000)).toBe(0);
   });
 });

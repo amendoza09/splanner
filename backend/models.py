@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, ForeignKey, DateTime, Boolean
+from sqlalchemy import Column, Integer, String, ForeignKey, DateTime, Boolean, Date, JSON
 from sqlalchemy.orm import declarative_base, relationship
 
 Base = declarative_base()
@@ -33,6 +33,14 @@ class Event(Base):
     notes = Column(String, nullable=True)
     user_id = Column(Integer, ForeignKey("members.id"), nullable=False)
     is_task = Column(Boolean, default = False, nullable=False)
+
+    # A repeating event is one row; clients work out its dates from this rule.
+    # start_time is the first date and repeat_freq is empty when it doesn't repeat.
+    repeat_freq = Column(String(10), nullable=True)
+    repeat_interval = Column(Integer, nullable=True)
+    repeat_days = Column(JSON(none_as_null=True), nullable=True)
+    repeat_until = Column(Date, nullable=True)
+    repeat_skips = Column(JSON(none_as_null=True), nullable=True)
 
     user = relationship("User", back_populates="events")
 

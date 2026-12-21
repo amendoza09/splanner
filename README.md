@@ -143,7 +143,12 @@ CREATE TABLE public.events (
   end_time timestamp without time zone,
   notes text DEFAULT '',
   is_task boolean DEFAULT false,
-  user_id bigint NOT NULL REFERENCES public.members(id)
+  user_id bigint NOT NULL REFERENCES public.members(id),
+  repeat_freq varchar(10) CHECK (repeat_freq IN ('daily', 'weekly', 'monthly', 'yearly')),
+  repeat_interval integer CHECK (repeat_interval >= 1),
+  repeat_days json,
+  repeat_until date,
+  repeat_skips json
 );
 
 CREATE TABLE public.chores (
@@ -154,6 +159,8 @@ CREATE TABLE public.chores (
   group_id bigint NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE
 );
 ```
+
+**Upgrading an existing database to 1.3.1:** run [`backend/migrations/1.3.1_recurring_events.sql`](backend/migrations/1.3.1_recurring_events.sql) before deploying the new backend, then update the apps. An app on an older version shows only the first date of a repeating event.
 
 ---
 
@@ -205,9 +212,14 @@ All routes are prefixed with your backend base URL.
   "start_time": "2025-04-10T09:00:00",
   "end_time": "2025-04-10T10:00:00",
   "is_task": false,
-  "notes": "Zoom link in email"
+  "notes": "Zoom link in email",
+  "repeat": { "freq": "weekly", "interval": 1, "days": [2, 4], "until": "2025-12-31" }
 }
 ```
+
+`repeat` is optional. `freq` is `daily`, `weekly`, `monthly` or `yearly`; `days` is for weekly repeats (0 = Sunday); leave out `until` for no end. Repeating events must start and end on the same day.
+
+**Change a repeating event:** add `scope` (`one`, `following` or `all`, the default) and `occurrence` (the date being changed) to the `PATCH` or `DELETE` query, for example `?group_code=AB12C&scope=one&occurrence=2025-04-17`.
 
 **Add chore** `POST /group/{group_code}/chores`
 ```json
@@ -236,6 +248,14 @@ The backend broadcasts Socket.IO events to every client in a group's room (joine
 | `refresh` | `{ reason }` | A member, event, or chore was added/updated/deleted — the reason is one of `member-added`, `member-updated`, `member-deleted`, `event-added`, `event-updated`, `event-deleted`, `chore-added`, `chore-toggled`, `chore-deleted` |
 | `group_code_changed` | `{}` | The group's code was regenerated. The new code is only returned in the HTTP response to whoever requested it — every other connected client should treat this as a forced logout and prompt for the new code |
 | `group_deleted` | `{}` | The group was deleted — connected clients should clear local state and return to the join/create screen |
+
+---
+
+## 1.3.1 Update
+
+- **Repeating events** — repeat daily, weekly, monthly, yearly or on a custom schedule, with an optional end. Edit or delete one event, that event and the following ones, or all of them
+- **Centered current time** — the week view opens centered on the red line, and returns to it after 10 minutes without activity
+- **Today button** — always visible in the week view, where it also centers the red line
 
 ---
 
